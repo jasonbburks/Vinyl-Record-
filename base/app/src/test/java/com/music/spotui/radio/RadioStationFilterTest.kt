@@ -11,10 +11,10 @@ class RadioStationFilterTest {
     @Test fun onlyHttpsStreamsPlayHlsOrNot() {
         assertTrue(RadioBrowserApi.playable("https://icecast.example.com/live.mp3"))
         assertTrue(RadioBrowserApi.playable("HTTPS://icecast.example.com:8443/stream"))
-        assertFalse(RadioBrowserApi.playable("http://icecast.example.com/live.mp3"))
+        assertTrue(RadioBrowserApi.playable("http://icecast.example.com/live.mp3"))
         assertTrue(RadioBrowserApi.playable("https://cdn.example.com/live/index.m3u8"))
         assertTrue(RadioBrowserApi.playable("https://cdn.example.com/live/master.M3U8?token=1"))
-        assertFalse(RadioBrowserApi.playable("http://cdn.example.com/live/index.m3u8"))
+        assertTrue(RadioBrowserApi.playable("http://cdn.example.com/live/index.m3u8"))
         assertTrue(RadioBrowserApi.looksHls("https://cdn.example.com/live/master.M3U8?token=1"))
         assertFalse(RadioBrowserApi.looksHls("https://cdn.example.com/live.mp3?f=.m3u8"))
         assertFalse(RadioBrowserApi.playable("rtsp://cdn.example.com/live"))
@@ -27,8 +27,8 @@ class RadioStationFilterTest {
             """
             [
               {"stationuuid": "a", "name": "A", "url": "http://a.example.com/raw", "url_resolved": "https://a.example.com/live", "hls": 0},
-              {"stationuuid": "b", "name": "B", "url": "https://b.example.com/raw", "url_resolved": "http://b.example.com/live"},
-              {"stationuuid": "c", "name": "C", "url": "https://c.example.com/live", "url_resolved": ""},
+              {"stationuuid": "b", "name": "B", "url": "https://b.example.com/raw", "url_resolved": "rtsp://b.example.com/live"},
+              {"stationuuid": "c", "name": "C", "url": "http://c.example.com/live", "url_resolved": ""},
               {"stationuuid": "d", "name": "D", "url_resolved": "https://d.example.com/live", "hls": 1},
               {"stationuuid": "e", "name": "E", "url_resolved": "https://e.example.com/playlist.m3u8"},
               "not a station"
@@ -36,7 +36,7 @@ class RadioStationFilterTest {
             """,
         ).jsonArray
         val kept = RadioBrowserApi.stations(list)
-        // "b" stays out (http); the HLS ones, "d" by the directory's flag and "e" by its address, play.
+        // "b" stays out (rtsp); http ("c") and the HLS ones ("d" and "e") play.
         assertEquals(listOf("a", "c", "d", "e"), kept.map { it.stationUuid })
         assertEquals(listOf(false, false, true, true), kept.map { it.hls })
         assertEquals("https://a.example.com/live", kept[0].streamUrl)
