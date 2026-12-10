@@ -42,8 +42,8 @@ data class RadioTag(val name: String, val stationCount: Int)
 
 /**
  * A search's answer: the stations the app plays, and how many more matched that it cannot (an
- * unencrypted stream, see [RadioBrowserApi.playable]). Without that count a station listed
- * on the directory's site looked missing (BUG-40).
+ * unencrypted stream when [RadioBrowserApi.allowHttp] is false, see [RadioBrowserApi.playable]).
+ * Without that count a station listed on the directory's site looked missing (BUG-40).
  */
 data class RadioResults(val stations: List<RadioStation>, val unplayable: Int)
 
@@ -75,6 +75,9 @@ object RadioBrowserApi {
     private const val SHUFFLE_MIN_VOTES = 5
     private const val USER_AGENT = "Potify/1.0 (Live Radio module; +https://github.com/amorish/Potify)"
     private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+    /** When true, unencrypted http:// streams are allowed alongside https://. */
+    @Volatile var allowHttp: Boolean = true
 
     private val json = Json { ignoreUnknownKeys = true }
     private val http by lazy { OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build() }
@@ -140,7 +143,7 @@ object RadioBrowserApi {
      * [java.io.IOException] when no mirror of the directory answers.
      */
     suspend fun randomStations(limit: Int = 20): List<RadioStation> = withContext(Dispatchers.IO) {
-        // is_https: only what plays is asked for, a few more than shown to make up for the duplicates dropped.
+        // is_https (when allowHttp is false): only what plays is asked for, a few more than shown to make up for the duplicates dropped.
         val array = getArray(randomPath(limit + 15))
         stations(array).distinctBy { it.stationUuid }.distinctBy { it.name.trim().lowercase() }.take(limit)
     }
@@ -149,8 +152,10 @@ object RadioBrowserApi {
      * The address of one random draw. The directory's servers answer the same address with the same
      * (cached) draw for a while, so every draw asks with another `offset` - a different address, hence a new draw.
      */
-    private fun randomPath(limit: Int): String =
-        "/json/stations/search?hidebroken=true&is_https=true&order=random&limit=$limit&offset=${kotlin.random.Random.nextInt(0, RANDOM_OFFSET_MAX)}"
+    private fun randomPath(limit: Int): String {
+        val httpsParam = if (allowHttp) "" else "&is_https=true"
+        return "/json/stations/search?hidebroken=true$httpsParam&order=random&limit=$limit&offset=${kotlin.random.Random.nextInt(0, RANDOM_OFFSET_MAX)}"
+    }
 
     /**
      * A random working station of the whole directory that answers right now, or null when none does
@@ -224,12 +229,14 @@ object RadioBrowserApi {
     }
 
     /**
-     * Whether this app can play [streamUrl]: https only (the app allows no cleartext traffic,
-     * and a station is no reason to relax that). HLS plays too (media3-exoplayer-hls).
+     * Whether this app can play [streamUrl]: https, plus http when [allowHttp] is enabled.
+     * HLS plays too (media3-exoplayer-hls).
      */
     internal fun playable(streamUrl: String): Boolean {
         val uri = runCatching { java.net.URI(streamUrl.trim()) }.getOrNull() ?: return false
-        return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+        val validScheme = uri.scheme.equals("https", ignoreCase = true) ||
+            (allowHttp && uri.scheme.equals("http", ignoreCase = true))
+        return validScheme && !uri.host.isNullOrBlank()
     }
 
     /** Whether [streamUrl] is an HLS playlist by its address alone (.m3u8, any case, query left aside). */
