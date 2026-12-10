@@ -212,9 +212,33 @@ fun EpisodesScreen(navController: NavController) {
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun NewEpisodesScreen(navController: NavController) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var isPinned by remember { mutableStateOf(com.music.spotui.data.preferences.NewEpisodesPref.pinned) }
     val episodes by produceState<List<com.music.spotui.data.entity.SongsModel>?>(null) { value = Graph.api.getNewEpisodes() }
     Column(Modifier.fillMaxSize().background(Background).statusBarsPadding()) {
-        ScreenHeader(stringResource(R.string.new_episodes_title), navController)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(8.dp, 12.dp, 16.dp, 8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.accessibility_navigate_back),
+                tint = AppText,
+                modifier = Modifier.wideClickable(horizontal = 8.dp, vertical = 10.dp) { navController.popBackStack() }.size(40.dp).padding(8.dp),
+            )
+            Text(stringResource(R.string.new_episodes_title), fontWeight = FontWeight.Bold, color = AppText, fontSize = 22.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            Icon(
+                imageVector = androidx.compose.material.icons.Icons.Default.PushPin,
+                contentDescription = stringResource(if (isPinned) R.string.library_unpin else R.string.library_pin),
+                tint = if (isPinned) com.music.spotui.ui.theme.AppAccent else AppMuted,
+                modifier = Modifier.pressable(0.96f) {
+                    val next = !isPinned
+                    com.music.spotui.data.preferences.NewEpisodesPref.set(context, next)
+                    isPinned = next
+                }.size(26.dp).padding(2.dp),
+            )
+        }
         when (val list = episodes) {
             null -> Loading()
             else -> if (list.isEmpty()) Text(stringResource(R.string.new_episodes_empty), color = Subtle, fontSize = 14.sp, modifier = Modifier.padding(20.dp))

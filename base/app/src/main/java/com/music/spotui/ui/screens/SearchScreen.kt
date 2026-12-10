@@ -293,6 +293,7 @@ fun SumUpSearchScreen(
                     // playlists) rather than running a keyword song search.
                     BrowseAllSection { genre, title ->
                         if (genre == NEW_RELEASES_GENRE) navController.navigate(com.music.spotui.ui.navigation.Routes.NewReleases.route)
+                        else if (genre == LIVE_RADIO_GENRE) navController.navigate(com.music.spotui.ui.navigation.Routes.LiveRadio.route)
                         else navController.navigate(categoryRoute(genre, title))
                     }
                 }
@@ -821,6 +822,8 @@ fun SearchRadioRow(station: com.music.spotui.radio.RadioStation, onClick: () -> 
 
 /** Genre key of the "New releases" tile, opened in its own screen. */
 const val NEW_RELEASES_GENRE = "new-releases"
+/** Genre key of the "Live Radio" tile in Browse all. */
+const val LIVE_RADIO_GENRE = "live-radio"
 
 /** One "Browse all" tile: Spotify's own category (title, colour, artwork). */
 private data class BrowseTile(val key: String, val title: String, val color: Color, val image: String)
@@ -828,19 +831,22 @@ private data class BrowseTile(val key: String, val title: String, val color: Col
 @Composable
 fun BrowseAllSection(onCategoryClick: (genre: String, title: String) -> Unit) {
     val newReleases = stringResource(R.string.browse_new_releases)
-    // Spotify's real categories (the Web Player's "Browse all"), New releases first.
-    val tiles by androidx.compose.runtime.produceState<List<BrowseTile>?>(initialValue = null, newReleases) {
+    val liveRadio = stringResource(R.string.live_radio_title)
+    // Spotify's real categories (the Web Player's "Browse all"), New releases and Live Radio first.
+    val tiles by androidx.compose.runtime.produceState<List<BrowseTile>?>(initialValue = null, newReleases, liveRadio) {
         var categories = emptyList<app.myspoti.api.Category>()
         for (attempt in 0 until 3) {
             categories = runCatching { app.myspoti.host.android.MyspotiRuntime.api.home.categories() }.getOrDefault(emptyList())
             if (categories.isNotEmpty()) break
             if (attempt < 2) kotlinx.coroutines.delay(if (attempt == 0) 800L else 1500L)
         }
-        value = listOf(BrowseTile(NEW_RELEASES_GENRE, newReleases, Color(0xFFE8115B), "")) +
-            categories.filter { com.music.spotui.data.api.Features.PODCASTS || !it.title.contains("odcast", ignoreCase = true) }.map { c ->
-                val color = runCatching { Color(android.graphics.Color.parseColor(c.color ?: "#333333")) }.getOrDefault(tone(0xFF333333))
-                BrowseTile(c.uri, c.title, color, c.images.firstOrNull()?.url.orEmpty())
-            }
+        value = listOf(
+            BrowseTile(NEW_RELEASES_GENRE, newReleases, Color(0xFFE8115B), ""),
+            BrowseTile(LIVE_RADIO_GENRE, liveRadio, Color(0xFF1C6E7A), ""),
+        ) + categories.filter { com.music.spotui.data.api.Features.PODCASTS || !it.title.contains("odcast", ignoreCase = true) }.map { c ->
+            val color = runCatching { Color(android.graphics.Color.parseColor(c.color ?: "#333333")) }.getOrDefault(tone(0xFF333333))
+            BrowseTile(c.uri, c.title, color, c.images.firstOrNull()?.url.orEmpty())
+        }
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(

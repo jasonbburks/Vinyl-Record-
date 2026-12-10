@@ -374,9 +374,9 @@ class Api constructor(
                 (if (it.uri.startsWith("spotify:audiobook:")) context.getString(R.string.audiobooks_title) else context.getString(R.string.album_type_podcast)) +
                     (it.subtitle?.let { s -> " • $s" } ?: ""), cover(it.images), isPlaylist = false, uri = it.uri)
         }
-        if (out.isEmpty()) return Result.success(out)
+        val coverUri = out.firstOrNull()?.coverUri ?: ""
         val news = LibraryEntry(NEW_EPISODES_ID, context.getString(R.string.new_episodes_title), context.getString(R.string.new_episodes_subtitle),
-            out.first().coverUri, isPlaylist = true, pinned = com.music.spotui.data.preferences.NewEpisodesPref.pinned, uri = "app:new-episodes")
+            coverUri, isPlaylist = true, pinned = com.music.spotui.data.preferences.NewEpisodesPref.pinned, uri = "app:new-episodes")
         return Result.success(listOf(news) + out)
     }
 
@@ -470,32 +470,38 @@ class Api constructor(
         )
     }
 
-    /** Tracks, albums, artists and playlists in parallel, then podcasts, episodes, and live radio. */
+    /** Tracks, albums, artists, playlists, podcasts, episodes, and live radio all in parallel. */
     suspend fun searchEverything(query: String): Flow<Response<SearchResults>> = flow {
         emit(Response.Loading())
         if (query.isBlank()) { emit(Response.Success(SearchResults())); return@flow }
         if (!readyToRead()) { emit(Response.Error(notSignedIn())); return@flow }
-        val music = searchRequest { api.search.all(query, limit = 20) }.getOrElse {
-            Log.e("Api", "searchEverything failed", it); emit(Response.Error(it.message ?: "error")); return@flow
+        coroutineScope {
+            val musicDeferred = async { searchRequest { api.search.all(query, limit = 20) }.getOrNull() }
+            val showsDeferred = async { searchRequest { api.search.shows(query, limit = 12).items }.getOrDefault(emptyList()) }
+            val episodesDeferred = async { searchRequest { api.search.episodes(query, limit = 12).items }.getOrDefault(emptyList()) }
+            val radioDeferred = async { runCatching { com.music.spotui.radio.RadioBrowserApi.search(query = query, limit = 12).stations }.getOrDefault(emptyList()) }
+
+            val music = musicDeferred.await()
+            val shows = showsDeferred.await()
+            val episodes = episodesDeferred.await()
+            val radioStations = radioDeferred.await()
+
+            if (music == null && shows.isEmpty() && episodes.isEmpty() && radioStations.isEmpty()) {
+                emit(Response.Error("Search failed"))
+                return@coroutineScope
+            }
+
+            val results = SearchResults(
+                songs = music?.tracks?.items?.map(::songOf).orEmpty(),
+                albums = music?.albums?.items?.map(::albumOf).orEmpty(),
+                artists = music?.artists?.items?.map(::artistOf).orEmpty(),
+                playlists = music?.playlists?.items?.map(::playlistEntry).orEmpty(),
+                shows = shows.map { PodcastModel(it.uri.substringAfterLast(':'), it.title, it.subtitle.orEmpty(), cover(it.images)) },
+                episodes = episodes.map(::episodeSong),
+                radioStations = radioStations,
+            )
+            emit(Response.Success(results))
         }
-        val base = SearchResults(
-            songs = music.tracks.items.map(::songOf),
-            albums = music.albums.items.map(::albumOf),
-            artists = music.artists.items.map(::artistOf),
-            playlists = music.playlists.items.map(::playlistEntry),
-        )
-        emit(Response.Success(base))
-        val (shows, episodes, radioStations) = coroutineScope {
-            val s = async { searchRequest { api.search.shows(query, limit = 12).items }.getOrDefault(emptyList()) }
-            val e = async { searchRequest { api.search.episodes(query, limit = 12).items }.getOrDefault(emptyList()) }
-            val r = async { runCatching { com.music.spotui.radio.RadioBrowserApi.search(query = query, limit = 8).stations }.getOrDefault(emptyList()) }
-            Triple(s.await(), e.await(), r.await())
-        }
-        if (shows.isNotEmpty() || episodes.isNotEmpty() || radioStations.isNotEmpty()) emit(Response.Success(base.copy(
-            shows = shows.map { PodcastModel(it.uri.substringAfterLast(':'), it.title, it.subtitle.orEmpty(), cover(it.images)) },
-            episodes = episodes.map(::episodeSong),
-            radioStations = radioStations,
-        )))
     }
 
     // ── Podcasts ──

@@ -704,6 +704,8 @@ fun LibraryGridScreen(
     note: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
+    var itemMenu by remember { mutableStateOf<LibraryEntry?>(null) }
+    itemMenu?.let { LibraryItemSheet(it, onDismiss = { itemMenu = null }, onChanged = { }) }
     if (entries.isEmpty() && followedArtists.isEmpty() && note == null) {
         Box(modifier = Modifier.padding(20.dp, 40.dp)) { Snackbar(showMessage = stringResource(R.string.library_empty)) }
         return
