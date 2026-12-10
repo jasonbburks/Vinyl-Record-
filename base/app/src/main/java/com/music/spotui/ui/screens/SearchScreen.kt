@@ -256,6 +256,25 @@ fun SumUpSearchScreen(
                                 "album" -> navController.navigate(albumRoute(item.name, item.singer, item.key.takeIf { it != item.name }.orEmpty()))
                                 "show" -> navController.navigate(showRoute(item.key, item.name))
                                 "playlist" -> navController.navigate(playlistRoute(item.key, item.name))
+                                "radio" -> {
+                                    val station = com.music.spotui.radio.RadioStation(
+                                        stationUuid = item.key,
+                                        name = item.name,
+                                        streamUrl = item.songUrl,
+                                        homepage = "",
+                                        favicon = item.image,
+                                        tags = if (item.singer.isNotBlank()) listOf(item.singer) else emptyList(),
+                                        country = item.singer,
+                                        countryCode = "",
+                                        language = "",
+                                        codec = "",
+                                        bitrateKbps = 0,
+                                        votes = 0,
+                                        clickCount = 0,
+                                        lastCheckOk = true,
+                                    )
+                                    com.music.spotui.radio.RadioPlayer.play(station)
+                                }
                             }
                         },
                         onRemove = {
@@ -303,7 +322,7 @@ fun SumUpSearchScreen(
             }
             item { SearchFilterChips(filter) { searchViewModel.filter = it } }
             // Loading, nothing found and a failure each say what they are (never an empty page).
-            if (filter != SearchFilter.Profiles && mixed.isEmpty() && results.shows.isEmpty() && results.episodes.isEmpty()) item {
+            if (filter != SearchFilter.Profiles && mixed.isEmpty() && results.shows.isEmpty() && results.episodes.isEmpty() && results.radioStations.isEmpty()) item {
                 SearchStatus(text, loading, failed) { searchViewModel.retry() }
             }
             if (filter == SearchFilter.Profiles) {
@@ -351,6 +370,35 @@ fun SumUpSearchScreen(
                         ))
                         navController.navigate(playlistRoute(row.playlist.spotifyId, row.playlist.name))
                     }
+                    is SearchRow.Radio -> SearchRadioRow(row.station) {
+                        recordRecent(com.music.spotui.data.preferences.RecentItem(
+                            type = "radio",
+                            key = row.station.stationUuid,
+                            name = row.station.name,
+                            singer = row.station.tags.firstOrNull()?.ifBlank { null } ?: row.station.country,
+                            image = row.station.favicon,
+                            songUrl = row.station.streamUrl,
+                        ))
+                        com.music.spotui.radio.RadioPlayer.play(row.station)
+                    }
+                }
+            }
+            // ── Live Radio stations ──
+            if (results.radioStations.isNotEmpty() && (filter == SearchFilter.Top || filter == SearchFilter.Radio)) {
+                item { SearchSectionHeader(stringResource(R.string.live_radio_title)) }
+                items(results.radioStations.size) { i ->
+                    val station = results.radioStations[i]
+                    SearchRadioRow(station) {
+                        recordRecent(com.music.spotui.data.preferences.RecentItem(
+                            type = "radio",
+                            key = station.stationUuid,
+                            name = station.name,
+                            singer = station.tags.firstOrNull()?.ifBlank { null } ?: station.country,
+                            image = station.favicon,
+                            songUrl = station.streamUrl,
+                        ))
+                        com.music.spotui.radio.RadioPlayer.play(station)
+                    }
                 }
             }
             // ── Podcasts: shows (→ detail) then individual episodes (→ play) ──
@@ -394,12 +442,13 @@ fun SumUpSearchScreen(
     }
 }
 
-/** A single row in the search results: a track, an artist, or an album. */
+/** A single row in the search results: a track, an artist, an album, a playlist, or a live radio station. */
 sealed class SearchRow {
     data class Song(val song: SongsModel) : SearchRow()
     data class Artist(val artist: com.music.spotui.data.entity.ArtistsModel) : SearchRow()
     data class Album(val album: com.music.spotui.data.entity.AlbumsModel) : SearchRow()
     data class Playlist(val playlist: com.music.spotui.data.entity.LibraryEntry) : SearchRow()
+    data class Radio(val station: com.music.spotui.radio.RadioStation) : SearchRow()
 }
 
 /** The search filter chips (official labels). Podcasts shows shows + episodes. */
@@ -443,6 +492,7 @@ enum class SearchFilter(@androidx.annotation.StringRes val label: Int) {
     Albums(R.string.assisted_curation_search_filter_albums),
     Playlists(R.string.assisted_curation_search_filter_playlists),
     Podcasts(R.string.assisted_curation_search_filter_podcasts),
+    Radio(R.string.live_radio_title),
     Profiles(R.string.search_filter_profiles),
 }
 
@@ -452,6 +502,7 @@ private fun filterSearchResults(results: SearchResults, filter: SearchFilter): L
     SearchFilter.Artists -> results.artists.map { SearchRow.Artist(it) }
     SearchFilter.Albums -> results.albums.map { SearchRow.Album(it) }
     SearchFilter.Playlists -> results.playlists.map { SearchRow.Playlist(it) }
+    SearchFilter.Radio -> results.radioStations.map { SearchRow.Radio(it) }
     SearchFilter.Podcasts, SearchFilter.Profiles -> emptyList()
 }
 
@@ -480,7 +531,7 @@ private fun SearchFilterChips(selected: SearchFilter, onSelect: (SearchFilter) -
 }
 
 /**
- * Interleaves the three result types into one list, weighted toward songs
+ * Interleaves the result types into one list, weighted toward songs
  * (2 songs per artist+album cycle) so the list reads as mixed rather than
  * grouped, while songs — the most common search intent — stay prominent.
  */
@@ -488,19 +539,21 @@ private fun mixSearchResults(results: SearchResults): List<SearchRow> {
     val songs = results.songs.iterator()
     val artists = results.artists.iterator()
     val albums = results.albums.iterator()
-    // A few playlists in the mix; the Playlists chip lists them all.
+    // A few playlists and radio stations in the mix; the chips list them all.
     val playlists = results.playlists.take(5).iterator()
+    val radio = results.radioStations.take(4).iterator()
     val out = ArrayList<SearchRow>()
-    while (songs.hasNext() || artists.hasNext() || albums.hasNext() || playlists.hasNext()) {
+    while (songs.hasNext() || artists.hasNext() || albums.hasNext() || playlists.hasNext() || radio.hasNext()) {
         repeat(2) { if (songs.hasNext()) out += SearchRow.Song(songs.next()) }
         if (artists.hasNext()) out += SearchRow.Artist(artists.next())
         if (albums.hasNext()) out += SearchRow.Album(albums.next())
         if (playlists.hasNext()) out += SearchRow.Playlist(playlists.next())
+        if (radio.hasNext()) out += SearchRow.Radio(radio.next())
     }
     return out
 }
 
-/** A recent item row (song/artist/album/show the user opened), with remove (x). */
+/** A recent item row (song/artist/album/show/radio the user opened), with remove (x). */
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 fun RecentItemRow(
@@ -537,6 +590,7 @@ fun RecentItemRow(
                 "album" -> stringResource(R.string.album) + " • ${item.singer}"
                 "show" -> stringResource(R.string.album_type_podcast) + (if (item.singer.isNotBlank()) " • ${item.singer}" else "")
                 "playlist" -> stringResource(R.string.assisted_curation_search_playlist) + (if (item.singer.isNotBlank()) " • ${item.singer}" else "")
+                "radio" -> stringResource(R.string.live_radio_title) + (if (item.singer.isNotBlank()) " • ${item.singer}" else "")
                 else -> ""
             }
             Text(text = subtitle, color = AppMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -736,6 +790,30 @@ fun SearchPlaylistRow(playlist: com.music.spotui.data.entity.LibraryEntry, onCli
             Text(text = playlist.name, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(text = stringResource(R.string.assisted_curation_search_playlist) +
                 (if (playlist.subtitle.isNotBlank()) " • ${playlist.subtitle}" else ""),
+                color = AppMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@OptIn(ExperimentalGlideComposeApi::class)
+@Composable
+fun SearchRadioRow(station: com.music.spotui.radio.RadioStation, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.pressable(0.96f) { onClick() }.fillMaxWidth().padding(16.dp, 8.dp),
+    ) {
+        GlideImage(
+            modifier = Modifier.padding(0.dp, 0.dp, 10.dp, 0.dp).size(48.dp).clip(RoundedCornerShape(6.dp)),
+            model = station.favicon,
+            contentScale = ContentScale.Crop,
+            failure = placeholder(R.drawable.live_radio_cover),
+            loading = placeholder(R.drawable.live_radio_cover),
+            contentDescription = "",
+        )
+        Column {
+            Text(text = station.name, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            val sub = station.tags.firstOrNull()?.ifBlank { null } ?: station.country
+            Text(text = stringResource(R.string.live_radio_title) + (if (!sub.isNullOrBlank()) " • $sub" else ""),
                 color = AppMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }

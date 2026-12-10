@@ -40,6 +40,21 @@ class LibraryChipsTest {
         assertEquals(emptyList<ArtistsModel>(), LibraryChips.apply(LibraryChip.ALBUMS, entries, artists, songIds).second)
     }
 
+    @Test fun podcastsKeepShowsAndNewEpisodesWithoutDuplicates() {
+        val podcastIds = setOf("your-episodes", "new-episodes")
+        val news = playlist("new-episodes")
+        val show1 = LibraryEntry(spotifyId = "show:s1", name = "Show 1", subtitle = "", coverUri = "", isPlaylist = false)
+        val podcastsEntries = LibraryChips.apply(
+            LibraryChip.PODCASTS,
+            entries + news,
+            artists,
+            songIds,
+            shows = listOf(news, show1),
+            podcastIds = podcastIds,
+        ).first
+        assertEquals(listOf(news, show1), podcastsEntries)
+    }
+
     @Test fun tappingTheChosenChipAgainShowsEverything() {
         assertEquals(LibraryChip.ALBUMS, LibraryChips.toggle(LibraryChip.ALL, LibraryChip.ALBUMS))
         assertEquals(LibraryChip.ARTISTS, LibraryChips.toggle(LibraryChip.ALBUMS, LibraryChip.ARTISTS))

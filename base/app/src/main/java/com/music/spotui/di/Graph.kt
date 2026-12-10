@@ -45,6 +45,7 @@ object Graph {
         // Live Radio: its own setting and favorites file (see com.music.spotui.radio).
         com.music.spotui.radio.RadioFeaturePref.init(application)
         com.music.spotui.data.preferences.LocalFilesPref.init(application)
+        com.music.spotui.data.preferences.NewEpisodesPref.init(application)
         // A watch linked before reaches this phone over the Wi-Fi too, while the app runs.
         com.music.spotui.wear.WatchLan.startIfLinked(application)
         com.music.spotui.radio.RadioFavoritesStore.init(application)

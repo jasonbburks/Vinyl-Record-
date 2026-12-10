@@ -376,7 +376,7 @@ class Api constructor(
         }
         if (out.isEmpty()) return Result.success(out)
         val news = LibraryEntry(NEW_EPISODES_ID, context.getString(R.string.new_episodes_title), context.getString(R.string.new_episodes_subtitle),
-            out.first().coverUri, isPlaylist = true)
+            out.first().coverUri, isPlaylist = true, pinned = com.music.spotui.data.preferences.NewEpisodesPref.pinned, uri = "app:new-episodes")
         return Result.success(listOf(news) + out)
     }
 
@@ -470,7 +470,7 @@ class Api constructor(
         )
     }
 
-    /** Tracks, albums, artists and playlists in parallel, then podcasts and episodes. */
+    /** Tracks, albums, artists and playlists in parallel, then podcasts, episodes, and live radio. */
     suspend fun searchEverything(query: String): Flow<Response<SearchResults>> = flow {
         emit(Response.Loading())
         if (query.isBlank()) { emit(Response.Success(SearchResults())); return@flow }
@@ -485,14 +485,16 @@ class Api constructor(
             playlists = music.playlists.items.map(::playlistEntry),
         )
         emit(Response.Success(base))
-        val (shows, episodes) = coroutineScope {
+        val (shows, episodes, radioStations) = coroutineScope {
             val s = async { searchRequest { api.search.shows(query, limit = 12).items }.getOrDefault(emptyList()) }
             val e = async { searchRequest { api.search.episodes(query, limit = 12).items }.getOrDefault(emptyList()) }
-            s.await() to e.await()
+            val r = async { runCatching { com.music.spotui.radio.RadioBrowserApi.search(query = query, limit = 8).stations }.getOrDefault(emptyList()) }
+            Triple(s.await(), e.await(), r.await())
         }
-        if (shows.isNotEmpty() || episodes.isNotEmpty()) emit(Response.Success(base.copy(
+        if (shows.isNotEmpty() || episodes.isNotEmpty() || radioStations.isNotEmpty()) emit(Response.Success(base.copy(
             shows = shows.map { PodcastModel(it.uri.substringAfterLast(':'), it.title, it.subtitle.orEmpty(), cover(it.images)) },
             episodes = episodes.map(::episodeSong),
+            radioStations = radioStations,
         )))
     }
 
